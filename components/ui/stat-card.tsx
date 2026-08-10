@@ -1,4 +1,5 @@
 import type { ElementType } from "react";
+import Link from "next/link";
 import { TrendingUp, TrendingDown, ArrowUpRight } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -6,6 +7,9 @@ import { cn } from "@/lib/utils";
 /**
  * Premium stat card with gradient icon container, sparkline-style
  * trend badge, and bottom action row with hover micro-animation.
+ *
+ * Pass `href` to make the whole card a link — the bottom-row arrow already
+ * reads as an affordance, so a card with `changeText` should usually have one.
  */
 export function StatCard({
   label,
@@ -14,6 +18,7 @@ export function StatCard({
   trend,
   subtext,
   changeText,
+  href,
   color = "navy",
   soon = false,
 }: {
@@ -23,6 +28,7 @@ export function StatCard({
   trend?: { text: string; positive?: boolean };
   subtext?: string;
   changeText?: string;
+  href?: string;
   color?: "navy" | "gold" | "emerald" | "violet";
   soon?: boolean;
 }) {
@@ -51,16 +57,18 @@ export function StatCard({
 
   const c = colorMap[soon ? "gold" : color];
 
-  return (
-    <div
-      className={cn(
-        "group relative flex flex-col overflow-hidden rounded-2xl border border-border/40 bg-white",
-        "shadow-[0_1px_3px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]",
-        "transition-all duration-300 ease-out",
-        "hover:shadow-[0_8px_30px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.03)]",
-        "hover:-translate-y-[2px]",
-      )}
-    >
+  const shellClass = cn(
+    "group relative flex flex-col overflow-hidden rounded-2xl border border-border/40 bg-white",
+    "shadow-[0_1px_3px_rgba(0,0,0,0.04),0_1px_2px_rgba(0,0,0,0.02)]",
+    "transition-all duration-300 ease-out",
+    "hover:shadow-[0_8px_30px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.03)]",
+    "hover:-translate-y-[2px]",
+    href &&
+      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-navy/30 focus-visible:ring-offset-2",
+  );
+
+  const body = (
+    <>
       {/* Decorative top accent line */}
       <div className={cn(
         "absolute top-0 left-0 right-0 h-[2px] opacity-0 transition-opacity duration-300 group-hover:opacity-100",
@@ -130,6 +138,14 @@ export function StatCard({
           </p>
         </div>
       ) : <div className="h-4" />}
-    </div>
+    </>
+  );
+
+  return href ? (
+    <Link href={href} className={shellClass}>
+      {body}
+    </Link>
+  ) : (
+    <div className={shellClass}>{body}</div>
   );
 }

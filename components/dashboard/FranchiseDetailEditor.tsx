@@ -23,12 +23,15 @@ import {
   EyeOff,
   Building2,
   Clock,
+  Trash2,
+  ArrowRightLeft,
 } from "lucide-react";
 
 import {
   updateFranchise,
   setFranchiseAdminPassword,
   setFranchiseStatus,
+  deleteFranchise,
 } from "@/app/dashboard/franchises/actions";
 import {
   updateFranchiseSchema,
@@ -38,6 +41,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/utils";
 
 export type FranchiseDetail = {
@@ -237,8 +241,7 @@ export function FranchiseDetailEditor({
 
               {!isHQ && (
                 <StatusManager
-                  franchiseId={current.id}
-                  status={current.status}
+                  franchise={current}
                   adminEmail={admin?.email ?? "this admin"}
                   onChanged={(next) => {
                     setCurrent((c) => ({ ...c, status: next }));
@@ -352,16 +355,16 @@ function AdminPassword({ franchiseId }: { franchiseId: string }) {
 }
 
 function StatusManager({
-  franchiseId,
-  status,
+  franchise,
   adminEmail,
   onChanged,
 }: {
-  franchiseId: string;
-  status: string;
+  franchise: FranchiseDetail;
   adminEmail: string;
   onChanged: (next: FranchiseStatus) => void;
 }) {
+  const franchiseId = franchise.id;
+  const status = franchise.status;
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -381,17 +384,23 @@ function StatusManager({
 
   if (status === "suspended") {
     return (
-      <Card className="border-amber-200/70 bg-amber-50/40">
-        <SectionTitle icon={Ban}>Access suspended</SectionTitle>
-        <p className="text-[13px] text-amber-700/90">
-          {adminEmail} cannot sign in. All data is retained and restored on reactivation.
-        </p>
-        <Button onClick={() => apply("active")} disabled={busy} className="mt-4 w-full bg-emerald-600 text-white hover:bg-emerald-700">
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
-          Reactivate access
-        </Button>
-        {err && <p className="mt-2 text-xs text-destructive">{err}</p>}
-      </Card>
+      <>
+        <Card className="border-amber-200/70 bg-amber-50/40">
+          <SectionTitle icon={Ban}>Access suspended</SectionTitle>
+          <p className="text-[13px] text-amber-700/90">
+            {adminEmail} cannot sign in. All data is retained and restored on reactivation.
+          </p>
+          <Button onClick={() => apply("active")} disabled={busy} className="mt-4 w-full bg-emerald-600 text-white hover:bg-emerald-700">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+            Reactivate access
+          </Button>
+          {err && <p className="mt-2 text-xs text-destructive">{err}</p>}
+        </Card>
+
+        {/* Deletion is only reachable from the suspended state — the server
+            re-checks this, the UI just doesn't offer it earlier. */}
+        <DeleteZone franchise={franchise} adminEmail={adminEmail} />
+      </>
     );
   }
 
@@ -400,6 +409,10 @@ function StatusManager({
       <SectionTitle icon={ShieldCheck}>Access</SectionTitle>
       <p className="text-[13px] text-muted-foreground/70">
         Suspend to immediately block this franchise admin&apos;s sign-in. Data is never deleted.
+      </p>
+      <p className="mt-2 flex items-start gap-1.5 text-[12px] text-muted-foreground/60">
+        <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" />
+        A franchise must be suspended before it can be deleted.
       </p>
       <Button onClick={() => setConfirming(true)} className="mt-4 w-full bg-red-600 text-white hover:bg-red-700">
         <Ban className="h-4 w-4" /> Suspend access
@@ -430,6 +443,112 @@ function StatusManager({
           </div>
         </div>
       )}
+    </Card>
+  );
+}
+
+/**
+ * Permanent deletion. Everything the franchise owns is transferred to Head
+ * Office rather than removed, so this is destructive to the *franchise*, not
+ * to its data. Guarded by typing the franchise code.
+ */
+function DeleteZone({
+  franchise,
+  adminEmail,
+}: {
+  franchise: FranchiseDetail;
+  adminEmail: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const matches = typed.trim().toUpperCase() === franchise.code.toUpperCase();
+
+  async function confirmDelete() {
+    if (!matches) {
+      setErr(`Type ${franchise.code} exactly to confirm.`);
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    // Only returns on failure — a successful delete redirects to the franchise
+    // list from the server, so nothing below runs.
+    const res = await deleteFranchise(franchise.id);
+    setBusy(false);
+    setErr(res.error);
+  }
+
+  return (
+    <Card className="border-destructive/25 bg-destructive/[0.02]">
+      <SectionTitle icon={Trash2}>Delete franchise</SectionTitle>
+      <p className="text-[13px] text-muted-foreground/80">
+        Removes <span className="font-medium text-foreground">{franchise.name}</span> permanently.
+        Nothing is erased — everything it owns moves to Head Office:
+      </p>
+
+      <ul className="mt-3 space-y-1.5">
+        {[
+          `${franchise.leadCount} ${franchise.leadCount === 1 ? "lead" : "leads"} → Head Office (unassigned)`,
+          "Payments, settlements and documents → Head Office",
+          `${franchise.pincodes.length} territory ${franchise.pincodes.length === 1 ? "pincode" : "pincodes"} → Head Office routing`,
+          "Activity history is kept and re-filed under Head Office",
+        ].map((line) => (
+          <li key={line} className="flex items-start gap-2 text-[12px] text-muted-foreground/70">
+            <ArrowRightLeft className="mt-0.5 h-3 w-3 shrink-0 text-muted-foreground/40" />
+            {line}
+          </li>
+        ))}
+      </ul>
+
+      <p className="mt-3 text-[12px] text-muted-foreground/70">
+        <span className="font-medium text-foreground">{adminEmail}</span> loses all access — the
+        account itself is kept so the audit trail keeps its author.
+      </p>
+
+      <Button
+        onClick={() => {
+          setOpen(true);
+          setTyped("");
+          setErr(null);
+        }}
+        className="mt-4 w-full bg-red-600 text-white hover:bg-red-700"
+      >
+        <Trash2 className="h-4 w-4" /> Delete franchise
+      </Button>
+      {err && !open && (
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-destructive">
+          <AlertCircle className="h-3.5 w-3.5" /> {err}
+        </p>
+      )}
+
+      <ConfirmDialog
+        open={open}
+        title={`Delete ${franchise.name}?`}
+        description={
+          <>
+            This can&apos;t be undone. Its leads, payments and territory transfer to Head Office,
+            and the franchise disappears from every report.
+          </>
+        }
+        confirmLabel="Delete permanently"
+        tone="danger"
+        busy={busy}
+        error={err}
+        input={{
+          label: `Type ${franchise.code} to confirm`,
+          placeholder: franchise.code,
+          value: typed,
+          onChange: setTyped,
+          required: true,
+        }}
+        onConfirm={confirmDelete}
+        onCancel={() => {
+          setOpen(false);
+          setErr(null);
+        }}
+      />
     </Card>
   );
 }

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -15,6 +16,7 @@ import {
   type SetAdminPasswordResult,
   type FranchiseStatus,
   type SetStatusResult,
+  type DeleteFranchiseResult,
 } from "./schema";
 
 export async function createFranchise(
@@ -237,9 +239,57 @@ export async function setFranchiseStatus(
   });
   if (rpcErr) return { ok: false, error: mapDbError(rpcErr.message) };
 
+  // The overview also renders franchise status (list toggle + "Active" stat).
+  revalidatePath("/dashboard");
   revalidatePath("/dashboard/franchises");
   revalidatePath(`/dashboard/franchises/${franchiseId}`);
   return { ok: true, status };
+}
+
+/**
+ * Permanently delete a franchise, transferring everything it owns to Head
+ * Office. SUPER ADMIN ONLY, and only once the franchise is SUSPENDED — the
+ * RPC re-checks both, so this can't be bypassed by calling the action directly.
+ *
+ * Nothing is destroyed: leads, payments, settlements, documents, audit logs and
+ * territory pincodes all move to HQ, and the franchise admin's account is
+ * demoted (not deleted) so the audit trail keeps its author.
+ */
+export async function deleteFranchise(franchiseId: string): Promise<DeleteFranchiseResult> {
+  const { actor, error: authErr } = await requireSuperAdmin();
+  if (!actor) return { ok: false, error: authErr ?? "Not authorized." };
+
+  const admin = createAdminClient();
+  const { data, error: rpcErr } = await admin.rpc("delete_franchise", {
+    p_actor_id: actor.id,
+    p_franchise: franchiseId,
+  });
+  if (rpcErr) return { ok: false, error: mapDbError(rpcErr.message) };
+
+  const d = (data ?? {}) as Record<string, unknown>;
+
+  // The franchise disappears from every list, and its leads/payments now sit
+  // under HQ — refresh each surface that reads them.
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/franchises");
+  revalidatePath("/dashboard/leads");
+  revalidatePath("/dashboard/payments");
+  revalidatePath("/dashboard/reports");
+  revalidatePath("/dashboard/activity");
+
+  // Leave from the SERVER, not the client. A server action re-renders the page
+  // it was called from, and that page is /dashboard/franchises/<deleted id>,
+  // which now calls notFound() — the action response then can't be parsed
+  // ("An unexpected response was received from the server"). Redirecting here
+  // means the dead route is never rendered. Must stay outside any try/catch:
+  // redirect() signals by throwing.
+  const params = new URLSearchParams({
+    deleted: String(d.code ?? ""),
+    name: String(d.name ?? ""),
+    leads: String(Number(d.leads_moved ?? 0)),
+    pincodes: String(Number(d.pincodes_moved ?? 0)),
+  });
+  redirect(`/dashboard/franchises?${params.toString()}`);
 }
 
 // Translate raised Postgres exceptions into clean, user-facing messages.
@@ -249,8 +299,14 @@ function mapDbError(message: string): string {
   // DB-level uniqueness guard (trg_unique_pincodes) — e.g. claiming a 560xxx code
   // that still belongs to Head Office. Surface the "remove it there first" hint.
   if (message.includes("PINCODE_CONFLICT:")) return message.split("PINCODE_CONFLICT:")[1].trim();
-  if (message.includes("HQ_PROTECTED:")) {
-    return "Head Office can't be suspended — it's the system's unassigned-lead pool.";
+  // Raised by both set_franchise_status and delete_franchise with different
+  // wording — pass the DB's own message through so it stays accurate.
+  if (message.includes("HQ_PROTECTED:")) return message.split("HQ_PROTECTED:")[1].trim();
+  if (message.includes("NOT_SUSPENDED:")) {
+    return "Suspend this franchise before deleting it.";
+  }
+  if (message.includes("HQ_MISSING:")) {
+    return "No Head Office franchise exists to transfer this franchise's data to.";
   }
   if (message.includes("BAD_STATUS:")) return "Invalid franchise status.";
   if (message.includes("NOT_FOUND:")) {

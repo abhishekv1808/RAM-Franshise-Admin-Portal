@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 type Franchise = { id: string; name: string; code: string };
 type SortKey = "full_name" | "work_status" | "created_at";
 
-const STATUS_STYLES: Record<string, string> = {
+export const STATUS_STYLES: Record<string, string> = {
   new: "bg-blue-50 text-blue-700",
   contacted: "bg-indigo-50 text-indigo-700",
   documents_pending: "bg-amber-50 text-amber-700",
@@ -32,7 +32,7 @@ const STATUS_STYLES: Record<string, string> = {
   closed: "bg-slate-100 text-slate-600",
 };
 
-const STATUS_DOT: Record<string, string> = {
+export const STATUS_DOT: Record<string, string> = {
   new: "bg-blue-500",
   contacted: "bg-indigo-500",
   documents_pending: "bg-amber-500",

@@ -2,6 +2,18 @@ import type { TimePoint } from "@/components/dashboard/LeadsOverTimeChart";
 
 export type PeriodKey = "this_month" | "last_month" | "last_3_months" | "ytd";
 
+/** Shared by the top-bar period selector and the pages that read `?period=`. */
+export const PERIODS: { key: PeriodKey; label: string }[] = [
+  { key: "this_month", label: "This Month" },
+  { key: "last_month", label: "Last Month" },
+  { key: "last_3_months", label: "Last 3 Months" },
+  { key: "ytd", label: "Year to Date" },
+];
+
+export function periodLabel(period: string | undefined): string {
+  return PERIODS.find((p) => p.key === period)?.label ?? "This Month";
+}
+
 export function periodRange(period: string | undefined): { start: Date; end: Date } {
   const now = new Date();
   const y = now.getUTCFullYear();

@@ -1,11 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Search, RefreshCw, ArrowRight, ArrowUpRight } from "lucide-react";
+import { Search, RefreshCw, ArrowRight, ArrowUpRight, AlertCircle, X } from "lucide-react";
 
+import { setFranchiseStatus } from "@/app/dashboard/franchises/actions";
+import type { FranchiseStatus } from "@/app/dashboard/franchises/schema";
 import { cn } from "@/lib/utils";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Table,
   TableBody,
@@ -25,15 +28,62 @@ export type FranchiseRow = {
   conversion: number;
 };
 
+const HQ_CODE = "HQ";
+
 /**
  * Franchise List table — mirrors the reference "Product List" card:
- * count header, live search box, refresh button, and a styled table with
- * a read-only active toggle in the last column.
+ * count header, live search box, refresh button, and a styled table whose
+ * last column carries a live suspend/reactivate switch.
  */
 export function FranchiseTable({ rows }: { rows: FranchiseRow[] }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [pending, startTransition] = useTransition();
+
+  // Optimistic status per franchise: the switch flips instantly, then the
+  // server value takes over once the refreshed rows arrive (see the effect).
+  const [overrides, setOverrides] = useState<Record<string, FranchiseStatus>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // Suspending blocks the franchise admin's sign-in, so it is confirmed first.
+  const [confirming, setConfirming] = useState<FranchiseRow | null>(null);
+
+  useEffect(() => {
+    setOverrides((prev) => {
+      const settled = rows.filter((r) => prev[r.id] === r.status);
+      if (settled.length === 0) return prev;
+      const next = { ...prev };
+      for (const r of settled) delete next[r.id];
+      return next;
+    });
+  }, [rows]);
+
+  async function applyStatus(row: FranchiseRow, next: FranchiseStatus) {
+    setBusyId(row.id);
+    setError(null);
+    setOverrides((prev) => ({ ...prev, [row.id]: next }));
+
+    const res = await setFranchiseStatus(row.id, next);
+
+    setBusyId(null);
+    if (res.ok) {
+      setConfirming(null);
+      startTransition(() => router.refresh());
+      return;
+    }
+    // Roll the switch back to where it was and surface the reason.
+    setOverrides((prev) => {
+      const revert = { ...prev };
+      delete revert[row.id];
+      return revert;
+    });
+    setError(res.error);
+  }
+
+  function onToggle(row: FranchiseRow, active: boolean) {
+    if (active) setConfirming(row);
+    else void applyStatus(row, "active");
+  }
 
   const q = query.trim().toLowerCase();
   const filtered = q
@@ -91,6 +141,21 @@ export function FranchiseTable({ rows }: { rows: FranchiseRow[] }) {
         </button>
       </div>
 
+      {error && (
+        <div className="mx-6 mb-3 flex items-start gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-3.5 py-2.5 text-[12px] text-destructive">
+          <AlertCircle className="mt-px h-4 w-4 shrink-0" />
+          <span className="flex-1">{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="Dismiss error"
+            className="shrink-0 rounded-md p-0.5 transition-colors hover:bg-destructive/10"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Table */}
       <div className="flex-1 px-1">
         <Table>
@@ -112,7 +177,10 @@ export function FranchiseTable({ rows }: { rows: FranchiseRow[] }) {
               </TableRow>
             ) : (
               shown.map((f) => {
-                const active = f.status === "active";
+                const status = overrides[f.id] ?? f.status;
+                const active = status === "active";
+                const isHQ = f.code === HQ_CODE;
+                const busy = busyId === f.id;
                 return (
                   <TableRow key={f.id} className="border-b border-border/10 transition-colors hover:bg-muted/20">
                     <TableCell className="pl-5">
@@ -141,11 +209,29 @@ export function FranchiseTable({ rows }: { rows: FranchiseRow[] }) {
                     </TableCell>
                     <TableCell className="pr-5">
                       <div className="flex justify-end">
-                        <span
-                          title={active ? "Active" : f.status}
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={active}
+                          aria-label={`${active ? "Suspend" : "Reactivate"} ${f.name ?? "franchise"}`}
+                          disabled={isHQ || busy}
+                          onClick={() => onToggle(f, active)}
+                          title={
+                            isHQ
+                              ? "Head Office can't be suspended — it's the unassigned-lead pool."
+                              : active
+                                ? "Active — click to suspend"
+                                : `${status} — click to reactivate`
+                          }
                           className={cn(
                             "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200",
+                            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-navy/30 focus-visible:ring-offset-2",
                             active ? "bg-emerald-500" : "bg-slate-200",
+                            isHQ
+                              ? "cursor-not-allowed opacity-50"
+                              : busy
+                                ? "cursor-wait opacity-60"
+                                : "cursor-pointer hover:brightness-95",
                           )}
                         >
                           <span
@@ -154,7 +240,7 @@ export function FranchiseTable({ rows }: { rows: FranchiseRow[] }) {
                               active ? "translate-x-[18px]" : "translate-x-0.5",
                             )}
                           />
-                        </span>
+                        </button>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -176,6 +262,29 @@ export function FranchiseTable({ rows }: { rows: FranchiseRow[] }) {
           </Link>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirming !== null}
+        title="Suspend this franchise?"
+        description={
+          confirming ? (
+            <>
+              <span className="font-medium text-foreground">{confirming.name}</span> ({confirming.code})
+              will be blocked from signing in. All leads and payments are retained, and you can
+              reactivate at any time.
+            </>
+          ) : undefined
+        }
+        confirmLabel="Suspend access"
+        tone="danger"
+        busy={busyId !== null}
+        error={error}
+        onConfirm={() => confirming && void applyStatus(confirming, "suspended")}
+        onCancel={() => {
+          setConfirming(null);
+          setError(null);
+        }}
+      />
     </div>
   );
 }

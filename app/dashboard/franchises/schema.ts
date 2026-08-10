@@ -69,3 +69,8 @@ export type FranchiseStatus = "active" | "suspended";
 export type SetStatusResult =
   | { ok: true; status: FranchiseStatus }
   | { ok: false; error: string };
+
+// deleteFranchise only ever RETURNS on failure — on success it redirects to the
+// franchises list from the server, because the page it was called from no
+// longer exists. See the note in actions.ts.
+export type DeleteFranchiseResult = { ok: false; error: string };

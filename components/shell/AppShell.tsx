@@ -24,9 +24,11 @@ import {
   Download,
   PanelLeftClose,
   PanelLeftOpen,
+  LifeBuoy,
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
+import { PERIODS } from "@/lib/dashboard";
 import { cn } from "@/lib/utils";
 
 /* ─── Types & Config ─── */
@@ -81,12 +83,6 @@ const NAV: Record<Role, NavConfig> = {
   },
 };
 
-const PERIODS = [
-  { key: "this_month", label: "This Month" },
-  { key: "last_month", label: "Last Month" },
-  { key: "last_3_months", label: "Last 3 Months" },
-  { key: "ytd", label: "Year to Date" },
-];
 
 function isActive(item: NavItem, pathname: string) {
   return item.exact
@@ -401,9 +397,9 @@ export function AppShell({
             </div>
           ))}
 
-          {/* Account group — bottom */}
+          {/* Account group */}
           {accountGroup && (
-            <div className="mt-auto">
+            <div className="mt-2">
               {!isMini ? (
                 <p className="font-heading px-3 pb-2 pt-4 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/25">
                   {accountGroup.label}
@@ -421,11 +417,42 @@ export function AppShell({
 
           {/* Bottom nav items (franchise_admin) */}
           {nav.bottom.length > 0 && (
-            <div className={cn("mt-auto", isMini && "flex flex-col items-center gap-1")}>
+            <div className={cn("mt-2", isMini && "flex flex-col items-center gap-1")}>
               {isMini && <div className="my-3 mx-2 h-px bg-white/[0.06]" />}
               {nav.bottom.map((item) => (
                 <NavLink key={item.href} item={item} pathname={pathname} onClick={closeMobile} mini={isMini} />
               ))}
+            </div>
+          )}
+
+          {/* Support card — anchors the bottom so the rail feels balanced */}
+          {isMini ? (
+            <a
+              href="mailto:support@rightassetsmanagement.com"
+              title="Contact support"
+              className="mx-auto mt-auto flex h-10 w-10 items-center justify-center rounded-lg text-white/45 transition-all duration-200 hover:bg-white/[0.06] hover:text-brand-gold"
+            >
+              <LifeBuoy className="h-5 w-5" />
+            </a>
+          ) : (
+            <div className="mt-auto px-1 pt-5">
+              <div className="overflow-hidden rounded-xl bg-gradient-to-br from-white/[0.07] to-white/[0.015] p-3.5 ring-1 ring-white/[0.06]">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-gold/15 text-brand-gold ring-1 ring-brand-gold/20">
+                    <LifeBuoy className="h-4 w-4" />
+                  </span>
+                  <p className="font-heading text-[13px] font-semibold text-white/90">Need a hand?</p>
+                </div>
+                <p className="mt-2.5 text-[11px] leading-relaxed text-white/40">
+                  Questions about franchises, leads or payments? Our team is here to help.
+                </p>
+                <a
+                  href="mailto:support@rightassetsmanagement.com"
+                  className="mt-3 flex items-center justify-center rounded-lg bg-brand-gold px-3 py-1.5 text-[12px] font-semibold text-brand-navy transition-all duration-150 hover:brightness-105"
+                >
+                  Contact support
+                </a>
+              </div>
             </div>
           )}
         </nav>

@@ -8,7 +8,12 @@ export const dynamic = "force-dynamic";
 
 const HQ_CODE = "HQ";
 
-export default async function FranchisesPage() {
+export default async function FranchisesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ deleted?: string; name?: string; leads?: string; pincodes?: string }>;
+}) {
+  const sp = await searchParams;
   const supabase = await createClient();
 
   const { data, error } = await supabase
@@ -51,6 +56,23 @@ export default async function FranchisesPage() {
           Manage territories, admins, commission, and status across your network.
         </p>
       </div>
+
+      {sp.deleted && (
+        <div className="mb-5 flex items-start gap-3 rounded-[var(--radius-card)] border border-emerald-200/70 bg-emerald-50/50 px-4 py-3">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+          <div className="min-w-0 text-[13px]">
+            <p className="font-semibold text-emerald-800">
+              {sp.name || sp.deleted} deleted
+            </p>
+            <p className="text-emerald-700/90">
+              {Number(sp.leads ?? 0)} {Number(sp.leads ?? 0) === 1 ? "lead" : "leads"} and{" "}
+              {Number(sp.pincodes ?? 0)}{" "}
+              {Number(sp.pincodes ?? 0) === 1 ? "pincode" : "pincodes"} moved to Head Office. The
+              franchise admin can no longer sign in.
+            </p>
+          </div>
+        </div>
+      )}
 
       {error ? (
         <div className="flex items-start gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
